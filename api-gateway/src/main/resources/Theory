@@ -1,0 +1,1356 @@
+🔵 API Gateway — Updated In-Depth Study Notes
+Color code
+🔵 Blue → Main topic / heading 🟢 Green → Definition / key concept 🟠 Orange → Configuration / code 🔴 Red → Interview question / trap / important warning 🟣 Purple → Comparison / relationship ⚫ Black → Explanation / example
+This version builds on your existing notes and expands the areas that are most important for a Spring Boot + Microservices + 7-year interview: lb://, LoadBalancer strategies, predicates, filters, Circuit Breaker configuration/states, Redis RateLimiter, Eureka integration, and implementation examples. Your existing notes already establish the core Gateway architecture and these concepts.
+
+🔵 1. What is API Gateway?
+🟢 API Gateway is the single entry point between external clients and internal microservices.
+Instead of the client directly calling:
+
+
+Client
+  |
+  +---- Order Service
+  +---- Payment Service
+  +---- User Service
+
+the client calls:
+
+
+                         Client
+                           |
+                           ↓
+                   API Gateway :8080
+                           |
+              +------------+------------+
+              ↓            ↓            ↓
+         Order Service  Payment       User
+            :8081        :8082        :8083
+
+The Gateway hides the internal service topology from clients. It can also centralize routing, security, resilience, rate limiting, CORS, logging and monitoring.
+
+🔵 2. Why API Gateway?
+🔴 Without Gateway
+
+
+Frontend
+   |
+   +----> Order Service :8081
+   +----> Payment Service :8082
+   +----> User Service :8083
+
+The frontend needs to know:
+* Service URL
+* Service port
+* Which service handles which API
+* Potentially authentication details for each service
+🟢 With Gateway
+
+
+Frontend
+   |
+   ↓
+API Gateway :8080
+   |
+   +----> Order Service
+   +----> Payment Service
+   +----> User Service
+
+Advantages include centralized security, rate limiting, resilience, logging/monitoring and hiding internal topology.
+
+🔵 3. Main Responsibilities of API Gateway
+🟢 Remember these:
+
+
+API Gateway
+    |
+    +── Routing
+    +── Service Discovery
+    +── Load Balancing
+    +── Authentication
+    +── Authorization
+    +── CORS
+    +── Rate Limiting
+    +── Circuit Breaker
+    +── Retry
+    +── Header Manipulation
+    +── Path Rewriting
+    +── Logging
+    +── Monitoring
+
+🔴 Important: Gateway should generally handle cross-cutting concerns, not core business logic.
+Bad example:
+
+
+Gateway
+   ↓
+Calculate order price
+Process payment
+Update inventory
+
+Those belong to the respective services.
+
+🔵 4. Route
+🟢 A Route defines where a request should be forwarded.
+🟠 Your configuration:
+
+
+spring.cloud.gateway.routes[0].id=order-service
+spring.cloud.gateway.routes[0].uri=lb://order-service
+
+There are three important parts:
+
+
+Route
+ ├── ID
+ ├── URI
+ └── Predicate(s)
+
+id
+
+
+spring.cloud.gateway.routes[0].id=order-service
+
+Identifies the route.
+uri
+
+
+spring.cloud.gateway.routes[0].uri=lb://order-service
+
+Defines the destination using Spring Cloud LoadBalancer.
+
+🔵 5. lb:// — Most Important Concept
+🟢
+
+
+spring.cloud.gateway.routes[0].uri=lb://order-service
+
+means:
+Resolve the logical service name order-service and use Spring Cloud LoadBalancer to select an available service instance.
+Your architecture:
+
+
+Client
+   |
+   ↓
+API Gateway
+   |
+   | lb://order-service
+   ↓
+Spring Cloud LoadBalancer
+   |
+   ↓
+Service Discovery
+   |
+   ↓
+Eureka
+   |
+   +---- Order Service :8081
+   +---- Order Service :8082
+   +---- Order Service :8083
+
+The LoadBalancer then selects one instance.
+
+🔴 6. Is lb:// the same as Eureka?
+No.
+This is a very common interview trap.
+🟣
+
+
+Eureka
+   ↓
+Find available instances
+
+LoadBalancer
+   ↓
+Choose an instance
+
+Gateway
+   ↓
+Route request
+
+⭐ Memorize
+🟢 Eureka = Find
+🟢 LoadBalancer = Choose
+🟢 Gateway = Route
+Your notes describe this same relationship.
+
+🔵 7. Static vs Dynamic Routing
+🟠 Static routing
+
+
+spring.cloud.gateway.routes[0].uri=http://localhost:8081
+
+Flow:
+
+
+Gateway
+   |
+   ↓
+localhost:8081
+
+The Gateway knows the physical location.
+Problem
+If the service moves:
+
+
+8081 → 9091
+
+configuration needs to change.
+
+🟠 Dynamic routing
+
+
+spring.cloud.gateway.routes[0].uri=lb://order-service
+
+Flow:
+
+
+Gateway
+   ↓
+LoadBalancer
+   ↓
+Service Discovery
+   ↓
+Available instances
+
+This is much more suitable for dynamically scaled microservices.
+
+🔵 8. Multiple Service Instances
+Suppose Eureka knows:
+
+
+ORDER-SERVICE
+
+Instance A → 10.0.0.1:8081
+Instance B → 10.0.0.2:8081
+Instance C → 10.0.0.3:8081
+
+Gateway configuration remains:
+
+
+spring.cloud.gateway.routes[0].uri=lb://order-service
+
+No need to hard-code:
+
+
+10.0.0.1
+10.0.0.2
+10.0.0.3
+
+The LoadBalancer works with the discovered instances.
+
+🔵 9. LoadBalancer Strategy
+🟢 Round Robin
+The commonly used default strategy for Spring Cloud LoadBalancer is Round Robin.
+Suppose:
+
+
+A → 8081
+B → 8082
+C → 8083
+
+Requests can be distributed:
+
+
+Request 1 → A
+Request 2 → B
+Request 3 → C
+Request 4 → A
+Request 5 → B
+Request 6 → C
+
+
+
+A → B → C → A → B → C
+
+Your existing notes identify Round Robin as the commonly used default.
+
+🔵 10. Other LoadBalancer Strategies
+🟢 Random
+Selects an available instance randomly.
+
+
+A
+C
+A
+B
+C
+A
+
+Useful when sequential distribution isn't required.
+
+🟢 Custom LoadBalancer
+You can implement custom selection logic.
+For example:
+
+
+Request
+   |
+   ↓
+Choose instance based on:
+
+Region
+Zone
+Version
+Metadata
+Response time
+Custom business rule
+
+Example:
+
+
+User from India
+      ↓
+Prefer India instance
+
+Your source notes also highlight these custom strategy possibilities.
+
+🔵 11. Custom LoadBalancer Implementation
+Spring Cloud LoadBalancer supports a custom:
+
+
+ReactorServiceInstanceLoadBalancer
+
+Conceptually:
+
+
+@Configuration
+public class LoadBalancerConfig {
+
+    @Bean
+    ReactorLoadBalancer<ServiceInstance> randomLoadBalancer(
+            Environment environment,
+            LoadBalancerClientFactory factory) {
+
+        String serviceId =
+                environment.getProperty(
+                    LoadBalancerClientFactory.PROPERTY_NAME);
+
+        return new RandomLoadBalancer(
+            factory.getLazyProvider(
+                serviceId,
+                ServiceInstanceListSupplier.class
+            ),
+            serviceId
+        );
+    }
+}
+
+🟢 The important interview point is not memorizing every line.
+Know:
+Load-balancing strategy is pluggable, and custom selection logic can be implemented using ReactorServiceInstanceLoadBalancer.
+The source similarly describes the strategy as pluggable.
+
+🔵 12. Predicate
+🟢 A Predicate determines whether an incoming request matches a route.
+Your configuration:
+
+
+spring.cloud.gateway.routes[0].predicates[0]=Path=/api/v1/orders/**,/api/v2/orders/**,/api/v1/auth/**,/api/v1/files/**
+
+For:
+
+
+GET /api/v1/orders/100
+
+the flow is:
+
+
+Request
+   ↓
+Path Predicate
+   ↓
+Matches
+   ↓
+order-service route
+
+Your notes use this exact Order Service example.
+
+🔵 13. Common Predicates
+Know the purpose of:
+
+
+Path
+Method
+Header
+Query
+Host
+Cookie
+RemoteAddr
+Before
+After
+Between
+
+🟢 Path
+
+
+/api/orders/**
+
+🟢 Method
+
+
+GET
+POST
+PUT
+DELETE
+
+🟢 Header
+Match a request header.
+🟢 Query
+Match query parameters.
+🟢 Host
+Match hostname.
+🟢 Before / After / Between
+Time-based routing.
+
+🔵 14. Filter
+🟢 A Gateway Filter processes or modifies a request or response before/after routing.
+Common uses:
+
+
+Authentication
+Authorization
+Logging
+CORS
+Rate Limiting
+Circuit Breaker
+Retry
+Headers
+Path rewriting
+Request modification
+Response modification
+
+These are the same major filter categories already captured in your notes.
+
+🔵 15. GatewayFilter vs GlobalFilter
+🟢 GatewayFilter
+Applies to a specific route.
+🟠 Example:
+
+
+spring.cloud.gateway.routes[0].filters[0].name=CircuitBreaker
+
+This affects the Order Service route.
+🟢 GlobalFilter
+Can apply across Gateway routes.
+Typical use cases:
+
+
+Global authentication
+Global logging
+Correlation ID
+Security
+Tracing
+
+🟣
+GatewayFilter → Route-specific
+GlobalFilter → Gateway-wide
+Your existing notes make this distinction explicitly.
+
+🔵 16. Request Processing Flow
+For a request:
+
+
+GET /api/v1/orders/100
+
+conceptually:
+
+
+Client
+  |
+  ↓
+API Gateway
+  |
+  ↓
+Route Matching
+  |
+  ↓
+Predicate
+  |
+  ↓
+Filters
+  |
+  ↓
+LoadBalancer
+  |
+  ↓
+Service Discovery
+  |
+  ↓
+Eureka
+  |
+  ↓
+Selected Order Service
+
+
+🔵 17. Circuit Breaker
+🟢 Circuit Breaker prevents the Gateway from repeatedly calling an unhealthy downstream service.
+Your configuration:
+
+
+spring.cloud.gateway.routes[0].filters[0].name=CircuitBreaker
+spring.cloud.gateway.routes[0].filters[0].args.name=orderCircuit
+spring.cloud.gateway.routes[0].filters[0].args.fallbackUri=forward:/fallback/orders
+
+Circuit name:
+
+
+orderCircuit
+
+Your source already identifies the three states as CLOSED, OPEN and HALF-OPEN.
+
+🔵 18. Circuit Breaker — CLOSED
+🟢 Normal operation.
+
+
+Gateway
+   |
+   ↓
+CLOSED
+   |
+   ↓
+Order Service
+
+Requests are allowed.
+Example:
+
+
+100 requests
+95 success
+5 failure
+
+If the configured failure criteria aren't exceeded, the circuit remains CLOSED.
+
+🔴 19. Circuit Breaker — OPEN
+Suppose failures become significant:
+
+
+Request → Failure
+Request → Failure
+Request → Failure
+Request → Failure
+
+The Circuit Breaker can transition:
+
+
+CLOSED
+   ↓
+OPEN
+
+Now:
+
+
+Gateway
+   |
+   ↓
+OPEN
+   |
+   X
+Order Service
+
+Instead of repeatedly hitting the failing service, calls are short-circuited.
+Your fallback can be invoked.
+
+🟡 20. Circuit Breaker — HALF-OPEN
+After waiting for the configured duration:
+
+
+OPEN
+  |
+  | wait
+  ↓
+HALF-OPEN
+
+A limited number of test calls are permitted.
+
+
+HALF-OPEN
+     |
+     ↓
+Test calls
+     |
+     +---- Success → CLOSED
+     |
+     +---- Failure → OPEN
+
+
+🔵 21. Circuit Breaker Configuration
+The Gateway route configuration:
+
+
+spring.cloud.gateway.routes[0].filters[0].name=CircuitBreaker
+spring.cloud.gateway.routes[0].filters[0].args.name=orderCircuit
+spring.cloud.gateway.routes[0].filters[0].args.fallbackUri=forward:/fallback/orders
+
+connects the route to a named circuit.
+The actual circuit behavior depends on the configured Circuit Breaker implementation. If you use Resilience4j, important properties include:
+🟠
+
+
+resilience4j.circuitbreaker.instances.orderCircuit.failure-rate-threshold=50
+resilience4j.circuitbreaker.instances.orderCircuit.sliding-window-size=10
+resilience4j.circuitbreaker.instances.orderCircuit.minimum-number-of-calls=5
+resilience4j.circuitbreaker.instances.orderCircuit.wait-duration-in-open-state=10s
+resilience4j.circuitbreaker.instances.orderCircuit.permitted-number-of-calls-in-half-open-state=3
+
+
+🔵 22. failure-rate-threshold
+🟢
+
+
+failure-rate-threshold=50
+
+Means the Circuit Breaker can open when the failure rate reaches 50%, provided the other conditions are satisfied.
+Example:
+
+
+10 evaluated calls
+
+5 failures
+5 successes
+
+Failure rate = 50%
+
+
+🔵 23. sliding-window-size
+🟢
+
+
+sliding-window-size=10
+
+For a count-based sliding window, the Circuit Breaker evaluates recent calls in a window of 10 calls.
+Conceptually:
+
+
+Recent calls:
+
+S F S S F F S F S F
+↑------------------↑
+      10 calls
+
+
+🔵 24. minimum-number-of-calls
+🟢
+
+
+minimum-number-of-calls=5
+
+The Circuit Breaker waits until enough calls have been recorded before calculating a meaningful failure rate.
+This prevents:
+
+
+1 call → failure → immediately OPEN
+
+based on too little data.
+
+🔵 25. wait-duration-in-open-state
+🟢
+
+
+wait-duration-in-open-state=10s
+
+After opening:
+
+
+OPEN
+ |
+ | 10 seconds
+ ↓
+HALF-OPEN
+
+The actual transition behavior depends on the Circuit Breaker implementation/configuration.
+
+🔵 26. permitted-number-of-calls-in-half-open-state
+🟢
+
+
+permitted-number-of-calls-in-half-open-state=3
+
+When HALF-OPEN, allow 3 test calls.
+If recovery is successful:
+
+
+HALF-OPEN → CLOSED
+
+If failure criteria are met:
+
+
+HALF-OPEN → OPEN
+
+
+🔵 27. Complete Circuit Breaker Example
+Suppose:
+
+
+failure-rate-threshold=50
+sliding-window-size=10
+minimum-number-of-calls=5
+wait-duration-in-open-state=10s
+permitted-number-of-calls-in-half-open-state=3
+
+Ten calls:
+
+
+S F F S F F S F S F
+
+Failures:
+
+
+5 / 10 = 50%
+
+Circuit can open:
+
+
+CLOSED
+   ↓
+OPEN
+
+After the configured wait:
+
+
+OPEN
+   ↓
+HALF-OPEN
+
+Three test calls are allowed.
+
+
+3 successful
+     ↓
+CLOSED
+
+or if recovery fails:
+
+
+failure
+   ↓
+OPEN
+
+
+🔴 28. Circuit Breaker Interview Trap
+Don't say:
+"Circuit opens after 5 failures."
+Not necessarily.
+If you configure:
+
+
+failure-rate-threshold=50
+minimum-number-of-calls=5
+
+it is based on failure rate, not simply an absolute number of failures.
+🟣
+Failure-rate threshold = percentage
+Minimum calls = enough calls before evaluation
+Sliding window = which recent calls are evaluated
+
+🔵 29. Fallback
+🟠
+
+
+spring.cloud.gateway.routes[0].filters[0].args.fallbackUri=forward:/fallback/orders
+
+Flow:
+
+
+Client
+   ↓
+Gateway
+   ↓
+Circuit Breaker
+   ↓
+Order Service ❌
+   ↓
+Fallback
+   ↓
+/fallback/orders
+
+🟢 Fallback gives the client a controlled response rather than simply exposing the downstream connection failure.
+Your source describes this same flow.
+
+🔵 30. Timeout vs Retry vs Circuit Breaker
+Concept	Question it answers
+Timeout	How long should I wait?
+Retry	Should I try again?
+Circuit Breaker	Should I stop calling?
+🟣 Memorize:
+
+
+Timeout       → WAIT
+Retry         → TRY AGAIN
+CircuitBreaker → STOP
+
+Your existing notes use the same mental model.
+
+🔵 31. Retry Filter
+A Retry filter allows failed requests to be retried under configured conditions.
+🟠 Example concept:
+
+
+spring.cloud.gateway.routes[0].filters[2].name=Retry
+spring.cloud.gateway.routes[0].filters[2].args.retries=3
+spring.cloud.gateway.routes[0].filters[2].args.methods=GET
+
+Flow:
+
+
+Gateway
+   ↓
+Order Service ❌
+   ↓
+Retry
+   ↓
+Order Service
+
+🔴 Important: Be very careful retrying non-idempotent operations.
+For example:
+
+
+POST /payments
+
+If the payment actually succeeded but the response was lost, blindly retrying could potentially cause duplicate processing.
+
+🔵 32. RequestRateLimiter
+🟢 RequestRateLimiter controls how much traffic a client can send.
+🟠 Your configuration:
+
+
+spring.cloud.gateway.routes[0].filters[1].name=RequestRateLimiter
+
+spring.cloud.gateway.routes[0].filters[1].args.redis-rate-limiter.replenishRate=10
+
+spring.cloud.gateway.routes[0].filters[1].args.redis-rate-limiter.burstCapacity=20
+
+spring.cloud.gateway.routes[0].filters[1].args.redis-rate-limiter.requestedTokens=1
+
+spring.cloud.gateway.routes[0].filters[1].args.key-resolver=#{@ipKeyResolver}
+
+
+🔵 33. Token Bucket
+Your Redis RateLimiter uses a token-bucket model.
+Think:
+
+
+             Maximum = 20
+          ┌──────────────────┐
+          │ ● ● ● ● ● ● ● ●  │
+          │ ● ● ● ● ● ● ● ●  │
+          │ ● ● ● ●          │
+          └──────────────────┘
+                    ↑
+               Replenishment
+                10 / second
+
+Each request consumes a token.
+
+🔵 34. replenishRate
+🟢
+
+
+replenishRate=10
+
+Approximately:
+
+
+10 tokens / second
+
+
+🔵 35. burstCapacity
+🟢
+
+
+burstCapacity=20
+
+Maximum number of tokens held in the bucket.
+🔴 It does NOT simply mean "20 requests per second."
+It represents the bucket capacity and therefore controls how much burst traffic can be absorbed when tokens are available.
+Your source explicitly highlights this distinction.
+
+🔵 36. requestedTokens
+🟢
+
+
+requestedTokens=1
+
+Each request costs one token:
+
+
+1 request = 1 token
+
+
+🔵 37. Rate Limiter Example
+Configuration:
+
+
+replenishRate   = 10
+burstCapacity   = 20
+requestedTokens = 1
+
+Conceptually:
+
+
+Bucket starts with tokens
+        ↓
+Request → consume 1
+        ↓
+Another request → consume 1
+        ↓
+Tokens replenish at 10/sec
+        ↓
+Bucket can hold max 20
+
+If the required token isn't available, the request is rejected, commonly with:
+
+
+HTTP 429 Too Many Requests
+
+
+🔵 38. KeyResolver
+🟢 KeyResolver determines who owns the rate-limit bucket.
+Your configuration:
+
+
+spring.cloud.gateway.routes[0].filters[1].args.key-resolver=#{@ipKeyResolver}
+
+means the Gateway looks for a Spring bean named:
+
+
+ipKeyResolver
+
+Conceptually:
+
+
+IP 10.0.0.1 → Bucket A
+IP 10.0.0.2 → Bucket B
+IP 10.0.0.3 → Bucket C
+
+Your source describes exactly this model.
+
+🔵 39. Custom IP KeyResolver
+🟠 Example:
+
+
+@Bean
+public KeyResolver ipKeyResolver() {
+    return exchange -> Mono.just(
+        exchange.getRequest()
+                .getRemoteAddress()
+                .getAddress()
+                .getHostAddress()
+    );
+}
+
+The important concept is:
+
+
+Request
+   ↓
+KeyResolver
+   ↓
+Client identity
+   ↓
+Rate-limit bucket
+
+
+🔴 Important IP Warning
+If your Gateway is behind:
+
+
+Internet
+   ↓
+Load Balancer / Proxy
+   ↓
+Gateway
+
+getRemoteAddress() may represent the proxy/load balancer rather than the original client.
+So in production, IP-based rate limiting requires careful handling of trusted forwarded headers and proxy configuration.
+Do not blindly trust arbitrary client-supplied IP headers.
+
+🔵 40. Other Rate-Limit Keys
+You can conceptually rate-limit based on:
+
+
+IP Address
+User ID
+JWT Subject
+API Key
+Client ID
+
+Example:
+
+
+user123 → Bucket A
+user456 → Bucket B
+
+This is often more meaningful than IP-based limits when authenticated users are available.
+
+🔵 41. Why Redis?
+🟢 Redis provides shared rate-limit state.
+Consider two Gateway instances:
+
+
+                 Load Balancer
+                 /           \
+                ↓             ↓
+          Gateway 1       Gateway 2
+                \             /
+                 \           /
+                    Redis
+
+Without shared state:
+
+
+Gateway 1 → own bucket
+Gateway 2 → own bucket
+
+The same client could potentially receive separate limits depending on which Gateway instance receives the request.
+With shared Redis state:
+
+
+Gateway 1 ──┐
+            ├── Redis ── Shared rate-limit state
+Gateway 2 ──┘
+
+Your source highlights this distributed-Gateway use case.
+
+🔵 42. CORS
+🟢 CORS controls whether browser-based applications from one origin can communicate with another origin.
+Example:
+
+
+Frontend
+localhost:3000
+     |
+     ↓
+Gateway
+localhost:8080
+
+Your Gateway has:
+🟠
+
+
+spring.cloud.gateway.default-filters[0]=DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+
+This handles duplicate response-header values, particularly useful when CORS headers might be added at more than one layer.
+
+🔵 43. DedupeResponseHeader
+🟢 This filter removes duplicate values from response headers.
+You configured:
+
+
+Access-Control-Allow-Credentials
+Access-Control-Allow-Origin
+
+Example problem:
+
+
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Origin: *
+
+The deduplication filter can prevent duplicate values from being returned.
+
+🔵 44. Eureka Integration
+Your Gateway:
+🟠
+
+
+eureka.client.service-url.defaultZone=${EUREKA_SERVER_URL:http://localhost:8761/eureka/}
+
+eureka.client.register-with-eureka=true
+
+eureka.client.fetch-registry=true
+
+defaultZone
+
+
+http://localhost:8761/eureka/
+
+Tells the Eureka Client where the Eureka Server is.
+register-with-eureka=true
+Gateway registers itself.
+fetch-registry=true
+Gateway retrieves service registry information.
+
+🔵 45. prefer-ip-address
+🟠
+
+
+eureka.instance.prefer-ip-address=true
+
+Tells Eureka to prefer the IP address when advertising the instance.
+
+🔵 46. Instance ID
+🟠
+
+
+eureka.instance.instance-id=${spring.application.name}:${server.port}
+
+Example:
+
+
+api-gateway:8080
+
+Multiple instances:
+
+
+api-gateway:8080
+api-gateway:8081
+api-gateway:8082
+
+This helps distinguish instances in Eureka.
+
+🔵 47. Complete Request Flow
+For your Order Service:
+
+
+                         CLIENT
+                           |
+                           ↓
+                  API GATEWAY :8080
+                           |
+                           ↓
+                    PATH PREDICATE
+                           |
+                           ↓
+                  REQUEST RATE LIMITER
+                           |
+                 +---------+---------+
+                 |                   |
+              Allowed              Rejected
+                 |                   |
+                 ↓                   ↓
+          CIRCUIT BREAKER           429
+                 |
+          +------+------+
+          |             |
+       CLOSED          OPEN
+          |             |
+          ↓             ↓
+    LoadBalancer      Fallback
+          |
+          ↓
+       Eureka
+          |
+          ↓
+  ORDER-SERVICE INSTANCE
+
+This combines the core flow in your source with the deeper lb://, resilience and rate-limiting details.
+
+🔵 48. Complete Architecture
+
+
+                         CLIENT
+                           |
+                           ↓
+                  API GATEWAY :8080
+                           |
+             +-------------+-------------+
+             |                           |
+             ↓                           ↓
+      /api/v1/orders/**          /api/v1/payments/**
+             |                           |
+             ↓                           ↓
+       Rate Limiter               Payment Route
+             |
+             ↓
+       Circuit Breaker
+             |
+             ↓
+        LoadBalancer
+             |
+             ↓
+         Eureka :8761
+             |
+        +----+----+
+        |         |
+        ↓         ↓
+     Order     Payment
+    Service    Service
+
+Your original notes use this same overall architecture.
+
+
+These are the questions I would prioritize for you:
+1. Explain lb://order-service internally.
+Expected answer:
+
+
+Gateway
+ ↓
+Spring Cloud LoadBalancer
+ ↓
+Service discovery
+ ↓
+Eureka
+ ↓
+Available instances
+ ↓
+LoadBalancer selects one
+ ↓
+Gateway forwards request
+
+
+2. Is lb:// tied specifically to Eureka?
+🔴 Expected answer:
+No. lb:// represents LoadBalancer-based resolution. Eureka is one possible service discovery source that can provide the instances to the LoadBalancer.
+
+3. What is the default LoadBalancer strategy?
+Round Robin is the commonly used default strategy for Spring Cloud LoadBalancer.
+
+4. How would you implement zone-aware routing?
+Explain:
+
+
+Request
+  ↓
+Custom LoadBalancer
+  ↓
+Check metadata / zone
+  ↓
+Prefer same-zone instance
+
+
+5. Explain Circuit Breaker states.
+
+
+CLOSED
+   ↓ failure threshold
+OPEN
+   ↓ wait duration
+HALF-OPEN
+   ↓
+Success → CLOSED
+Failure → OPEN
+
+
+6. Difference between Circuit Breaker and Retry?
+Retry attempts the request again, usually for transient failures. Circuit Breaker stops calls after failures reach configured criteria, protecting the downstream service from continued traffic.
+
+7. Difference between RateLimiter and CircuitBreaker?
+
+
+RateLimiter
+    ↓
+Too much traffic
+
+CircuitBreaker
+    ↓
+Too many failures
+
+
+8. Why Redis for RateLimiter?
+Because multiple Gateway instances need a shared rate-limit state.
+
+9. What happens if Gateway has two instances?
+
+
+                  Load Balancer
+                   /         \
+                  ↓           ↓
+             Gateway 1   Gateway 2
+                  \           /
+                   \         /
+                     Redis
+
+This allows shared rate-limit state.
+
+10. What happens if Eureka goes down?
+Existing Eureka clients can generally continue using locally cached registry information for services they already know about, but new registrations and changes to the service registry may be affected until Eureka becomes available again.
+
+🔴 51. Most Important Interview Traps
+❌ Wrong
+lb:// means Eureka.
+✅ Correct
+lb:// means use Spring Cloud LoadBalancer; Eureka can provide the discovered instances.
+
+❌ Wrong
+burstCapacity=20 means 20 requests every second.
+✅ Correct
+burstCapacity is the maximum token-bucket capacity and controls burst handling.
+
+❌ Wrong
+Circuit Breaker opens after exactly 5 failures.
+✅ Correct
+It depends on configured failure criteria such as failure-rate threshold, minimum calls and sliding window.
+
+❌ Wrong
+Eureka selects which instance receives the request.
+✅ Correct
+Eureka provides service discovery; LoadBalancer selects the instance.
+
+❌ Wrong
+Gateway should contain business logic.
+✅ Correct
+Gateway should primarily handle routing and cross-cutting concerns.
+
+🟣 52. Final Comparison Table
+Component	Main Question	Responsibility
+API Gateway	Where should the client request go?	Entry point + routing
+Route	Which destination?	Defines route
+Predicate	Does request match?	Route matching
+Filter	What processing?	Request/response processing
+Eureka	Where are services?	Service discovery
+LoadBalancer	Which instance?	Instance selection
+CircuitBreaker	Should I stop calling?	Failure protection
+Retry	Should I try again?	Transient failure handling
+RateLimiter	Is this request allowed?	Traffic control
+Redis	Where is shared rate state?	Distributed state
+🟢 53. Final Memory Map
+
+
+                 API GATEWAY
+                      |
+                      ↓
+                   ROUTE
+                      |
+              "Where should go?"
+                      |
+                      ↓
+                  PREDICATE
+                      |
+              "Does it match?"
+                      |
+                      ↓
+                   FILTER
+                      |
+               "What to do?"
+                      |
+       +--------------+--------------+
+       |              |              |
+       ↓              ↓              ↓
+ RateLimiter    CircuitBreaker     Retry
+       |              |              |
+    Traffic        Failure        Temporary
+    Control        Protection      Failure
+       |              |
+     Redis         Fallback
+                      |
+                      ↓
+                LoadBalancer
+                      |
+                "Which instance?"
+                      |
+                      ↓
+                   Eureka
+                      |
+                "Where is it?"
+                      |
+                      ↓
+                Microservice
+
+⭐ 54. Final Formula to Memorize
+🔵 Gateway = Entry Point
+🟢 Route = Destination
+🟢 Predicate = Match
+🟢 Filter = Process
+🟢 Eureka = Find
+🟢 LoadBalancer = Choose
+🟢 Round Robin = Default/common selection strategy
+🟢 CircuitBreaker = Protect from repeated failures
+🟢 Retry = Try again
+🟢 RateLimiter = Control traffic
+🟢 KeyResolver = Identify client
+🟢 Redis = Shared rate-limit state
+🔴 lb:// ≠ Eureka
+🔴 burstCapacity ≠ requests/second
+🔴 Circuit Breaker threshold is not simply a failure count

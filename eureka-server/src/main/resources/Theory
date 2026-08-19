@@ -1,0 +1,397 @@
+🔵 Eureka Server & Service Discovery
+🟢 1. What is Eureka Server?
+
+Eureka Server is a service registry used for service discovery in a microservices architecture.
+
+It maintains information about registered microservice instances.
+
+Instead of hard-coding:
+
+ORDER-SERVICE     → localhost:8081
+PAYMENT-SERVICE   → localhost:8082
+USER-SERVICE      → localhost:8083
+
+services register themselves with Eureka, and other services can discover them using their logical service name.
+
+                    Eureka Server
+                       :8761
+                          |
+          +---------------+---------------+
+          |               |               |
+          ↓               ↓               ↓
+    ORDER-SERVICE   PAYMENT-SERVICE   USER-SERVICE
+       :8081            :8082            :8083
+🔵 2. Why do we need Eureka?
+Without Service Discovery
+API Gateway
+     |
+     +----> http://localhost:8081
+     |
+     +----> http://localhost:8082
+
+If the Order Service moves to another server/IP, the Gateway configuration must be changed.
+
+With Eureka
+API Gateway
+     |
+     | ORDER-SERVICE
+     ↓
+Eureka Server
+     |
+     ↓
+Available ORDER-SERVICE instance
+
+Therefore, Eureka provides:
+
+🟢 Dynamic service discovery
+
+🟢 Less hard-coded configuration
+
+🟢 Support for multiple service instances
+
+🟢 Better scalability
+
+🔵 3. Eureka Server vs Eureka Client
+Eureka Server	Eureka Client
+Maintains service registry	Registers with Eureka
+Stores service instances	Discovers other services
+Provides service information	Retrieves service information
+Usually runs on 8761	Runs as part of microservices
+Central registry	Application/service
+
+Example:
+
+Order Service       → Eureka Client
+Payment Service     → Eureka Client
+API Gateway         → Eureka Client
+
+
+                    ↓
+
+
+              Eureka Server
+                  :8761
+🔵 4. Service Registration
+
+When a microservice starts, it registers itself with Eureka.
+
+Order Service
+     |
+     | REGISTER
+     ↓
+Eureka Server
+
+Eureka stores information such as:
+
+Service Name
+IP Address
+Port
+Instance ID
+
+Example:
+
+ORDER-SERVICE
+
+
+Instance 1 → 192.168.1.10:8081
+Instance 2 → 192.168.1.11:8081
+
+🟢 Service Registration = Service tells Eureka where it is running.
+
+🔵 5. Service Discovery
+
+When another service needs Order Service:
+
+API Gateway
+     |
+     | "Where is ORDER-SERVICE?"
+     ↓
+Eureka Server
+     |
+     ↓
+ORDER-SERVICE instances
+
+Example:
+
+ORDER-SERVICE
+
+
+Instance 1 → :8081
+Instance 2 → :8085
+Instance 3 → :8090
+
+The client can then use an available instance.
+
+🟢 Service Discovery = Client asks Eureka where a service is running.
+
+🔵 6. Eureka Heartbeat
+
+A heartbeat is a periodic signal sent by a Eureka Client to Eureka Server to tell it:
+
+"I am still alive."
+
+Order Service
+      |
+      | ❤️ Heartbeat
+      ↓
+Eureka Server
+
+If Eureka stops receiving heartbeats from an instance for the configured expiration period, that instance can eventually be considered unavailable and removed from the registry.
+
+🟠 Heartbeat Properties
+
+These properties are configured on the Eureka Client:
+
+# How frequently client sends heartbeat
+eureka.instance.lease-renewal-interval-in-seconds=30
+
+
+# How long Eureka waits before expiring instance
+eureka.instance.lease-expiration-duration-in-seconds=90
+lease-renewal-interval-in-seconds
+eureka.instance.lease-renewal-interval-in-seconds=30
+
+🟢 Controls how frequently the Eureka Client sends a heartbeat.
+
+Conceptually:
+
+Order Service
+    |
+    | 30 sec
+    ↓
+Heartbeat
+    |
+    | 30 sec
+    ↓
+Heartbeat
+lease-expiration-duration-in-seconds
+eureka.instance.lease-expiration-duration-in-seconds=90
+
+🟢 Controls how long Eureka can go without receiving a heartbeat before the instance is considered expired.
+
+Last heartbeat
+      |
+      | No heartbeat
+      |
+      | 90 seconds
+      ↓
+Instance can expire
+
+🔴 Interview difference:
+
+lease-renewal-interval-in-seconds controls how often the client sends a heartbeat, while lease-expiration-duration-in-seconds controls how long Eureka waits for a heartbeat before considering the instance expired.
+
+🔵 7. Eureka Self-Preservation
+
+Self-preservation protects Eureka from removing a large number of service instances during temporary network problems.
+
+Example:
+
+10 services registered
+
+
+Network problem
+      ↓
+Eureka misses many heartbeats
+      ↓
+Without protection:
+Many services could be removed
+
+Eureka's self-preservation mechanism helps avoid aggressive removal when the problem may actually be a network failure rather than service failure.
+
+🟠 Configuration
+eureka.server.enable-self-preservation=false
+
+In your project, self-preservation is disabled.
+
+🟠 Useful for local development/testing because failed instances can disappear more quickly.
+
+🔴 Production: disabling this should be considered carefully.
+
+🔵 8. Standalone Eureka Server Configuration
+
+Your configuration:
+
+server.port=8761
+
+
+spring.application.name=eureka-server
+
+
+eureka.client.register-with-eureka=false
+eureka.client.fetch-registry=false
+
+
+eureka.server.enable-self-preservation=false
+
+
+eureka.instance.hostname=localhost
+
+
+management.endpoints.web.exposure.include=health,info
+Important properties
+
+🟠 server.port=8761
+
+Runs Eureka Server on:
+
+http://localhost:8761
+
+🟠 spring.application.name=eureka-server
+
+Defines the application name.
+
+🟠 register-with-eureka=false
+
+Eureka Server does not register itself with another Eureka Server.
+
+🟠 fetch-registry=false
+
+Standalone Eureka Server does not fetch a registry from another Eureka Server.
+
+These two properties are typical for a standalone Eureka Server.
+
+🔵 9. Eureka + API Gateway
+
+In your project:
+
+Client
+   |
+   ↓
+API Gateway :8080
+   |
+   | ORDER-SERVICE
+   ↓
+Eureka :8761
+   |
+   ↓
+Order Service :8081
+
+Currently, your Gateway uses static routing:
+
+spring.cloud.gateway.routes[0].uri=http://localhost:8081
+
+With service discovery, the Gateway can discover the service dynamically instead of relying on a hard-coded location.
+
+🔵 10. What happens if Eureka Server goes down?
+
+🔴 Important interview question
+
+Eureka clients generally cache the service registry locally.
+
+Therefore, if Eureka temporarily goes down:
+
+Eureka ❌
+
+
+        ↓
+
+
+Existing cached service information
+        ↓
+
+
+Services may continue communicating
+
+However:
+
+New registrations can be affected.
+Changes to service instances can be affected.
+Newly discovered instances may not be available until Eureka returns.
+
+If Eureka Server goes down, Eureka clients can generally continue communicating with already-known service instances using their locally cached registry. There isn't a fixed 'X minutes' communication period. The duration depends on the cached service information and the client's ability to continue using those instances. New registrations and changes in service instances cannot be reliably discovered until Eureka becomes available again.
+
+🔵 11. Multiple Eureka Servers
+
+For production, multiple Eureka servers can be configured.
+
+             Eureka Server A
+                    |
+                    | Replication
+                    |
+             Eureka Server B
+
+This improves availability and avoids relying on a single Eureka Server.
+
+🔵 12. Eureka vs API Gateway
+
+🔴 Very common interview question
+
+Eureka	API Gateway
+Service registry	Entry point for clients
+Service discovery	Request routing
+Maintains service instances	Routes requests
+Knows where services are	Decides where requests go
+Usually 8761	Usually 8080
+Does not handle business requests	Can apply security, filters, rate limiting, etc.
+
+Simple rule:
+
+🟢 Eureka tells you WHERE the service is.
+🟢 Gateway decides WHERE the request should go.
+
+🔵 13. Eureka + Load Balancing
+
+Suppose Eureka has:
+
+ORDER-SERVICE
+
+
+Instance 1 → :8081
+Instance 2 → :8082
+Instance 3 → :8083
+
+Eureka provides the available instances.
+
+A load-balancing mechanism can then select which instance receives the request.
+
+             Eureka
+                |
+        +-------+-------+
+        ↓       ↓       ↓
+      :8081   :8082   :8083
+        \       |       /
+         \      |      /
+          Load Balancer
+                |
+             Request
+
+🔴 Remember:
+
+Eureka = Service Discovery
+
+Load Balancer = Instance Selection
+
+🔵 14. Complete Eureka Flow
+
+This is the flow you should remember for interviews:
+
+              1. START
+                 ↓
+          Order Service
+                 |
+                 | 2. REGISTER
+                 ↓
+          Eureka Server
+                 |
+                 | 3. HEARTBEAT
+                 ↑
+          Order Service
+                 |
+                 |
+          API Gateway
+                 |
+                 | 4. DISCOVER
+                 ↓
+          Eureka Server
+                 |
+                 | 5. Return instances
+                 ↓
+          ORDER-SERVICE
+                 |
+                 | 6. REQUEST
+                 ↓
+          Order Service
+One-line flow
+
+🟢 Register → Heartbeat → Discover → Route

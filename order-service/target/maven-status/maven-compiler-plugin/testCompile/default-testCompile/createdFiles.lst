@@ -1,0 +1,3 @@
+com/enterprise/order/controller/OrderControllerV1Test.class
+com/enterprise/order/service/OrderServiceImplTest.class
+com/enterprise/order/integration/OrderServiceIntegrationTest.class
